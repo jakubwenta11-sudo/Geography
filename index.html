@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mapa Fizyczna Azji - Quiz Geograficzny</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            background-color: #0f172a;
+        }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background-color: #aadaff;
+            cursor: crosshair;
+        }
+        .pin-mode #map {
+            cursor: grab;
+        }
+        .pin-mode #map:active {
+            cursor: grabbing;
+        }
+        /* Niestandardowe animacje */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.9; }
+            100% { transform: scale(2.4); opacity: 0; }
+        }
+        .pulse-marker {
+            position: relative;
+        }
+        .pulse-marker::after {
+            content: '';
+            position: absolute;
+            inset: -6px;
+            border-radius: 50%;
+            border: 3px solid #10b981;
+            animation: pulse-ring 1.4s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        @keyframes popIn {
+            0% { transform: scale(0.92); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* Ukrycie atrybucji na małych ekranach dla przejrzystości */
+        .leaflet-control-attribution {
+            font-size: 10px !important;
+            background: rgba(255, 255, 255, 0.7) !important;
+            backdrop-filter: blur(4px);
+        }
+        /* Niestandardowy scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.05);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.4);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col select-none text-slate-800">
+
+    <!-- EKRAN STARTOWY / MENU KONFIGURACJI -->
+    <div id="start-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 sm:p-8 animate-pop border border-slate-200 my-auto">
+            <div class="flex items-center gap-3 mb-2">
+                <div class="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/30">
+                    <i data-lucide="compass" class="w-7 h-7"></i>
+                </div>
+                <div>
+                    <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Trening Geograficzny</span>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Mapa Fizyczna Azji</h1>
+                </div>
+            </div>
+            <p class="text-slate-600 text-sm sm:text-base mb-6">
+                Wskaż na fizycznej mapie bez podpisów <strong>45 widocznych obiektów</strong> z Twojej listy. Wybierz kategorię oraz preferowany tryb rozgrywki.
+            </p>
+
+            <!-- Wybór trybu gry -->
+            <div class="mb-6">
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">1. Wybierz tryb gry</label>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button type="button" onclick="selectMode('precise')" id="mode-precise" class="mode-btn text-left p-3.5 rounded-2xl border-2 border-emerald-600 bg-emerald-50/70 transition-all flex items-start gap-3">
+                        <div class="p-2 rounded-xl bg-emerald-600 text-white shrink-0 mt-0.5">
+                            <i data-lucide="crosshair" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <div class="font-bold text-slate-900 text-sm">Wskaż na mapie</div>
+                            <div class="text-xs text-slate-600 mt-0.5">Kliknij w ciemno. Punkty za precyzję w km.</div>
+                        </div>
+                    </button>
+                    <button type="button" onclick="selectMode('pins')" id="mode-pins" class="mode-btn text-left p-3.5 rounded-2xl border-2 border-slate-200 hover:border-slate-300 bg-white transition-all flex items-start gap-3">
+                        <div class="p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0 mt-0.5">
+                            <i data-lucide="map-pin" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <div class="font-bold text-slate-900 text-sm">Kliknij pinezkę</div>
+                            <div class="text-xs text-slate-600 mt-0.5">Wybierz właściwy punkt spośród znaczników.</div>
+                        </div>
+                    </button>
+                    <button type="button" onclick="selectMode('explore')" id="mode-explore" class="mode-btn text-left p-3.5 rounded-2xl border-2 border-slate-200 hover:border-slate-300 bg-white transition-all flex items-start gap-3">
+                        <div class="p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0 mt-0.5">
+                            <i data-lucide="book-open" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <div class="font-bold text-slate-900 text-sm">Wszystkie miejsca</div>
+                            <div class="text-xs text-slate-600 mt-0.5">Tryb nauki: wszystkie obiekty z nazwami na mapie.</div>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Wybór kategorii -->
+            <div class="mb-6">
+                <div class="flex items-center justify-between mb-2.5">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">2. Wybierz kategorię</label>
+                    <span id="selected-count-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">33 obiekty</span>
+                </div>
+                <div id="category-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <!-- Generowane dynamicznie w JS -->
+                </div>
+            </div>
+
+            <!-- Liczba pytań -->
+            <div class="mb-7">
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">3. Długość rundy</label>
+                <div class="flex flex-wrap gap-2" id="limit-options">
+                    <button type="button" onclick="selectLimit('all')" data-limit="all" class="limit-btn px-4 py-2 rounded-xl text-sm font-semibold border-2 border-emerald-600 bg-emerald-600 text-white transition-all">
+                        Wszystkie z kategorii
+                    </button>
+                    <button type="button" onclick="selectLimit(10)" data-limit="10" class="limit-btn px-4 py-2 rounded-xl text-sm font-semibold border-2 border-slate-200 bg-white text-slate-700 hover:border-slate-300 transition-all">
+                        Szybka runda (10)
+                    </button>
+                    <button type="button" onclick="selectLimit(20)" data-limit="20" class="limit-btn px-4 py-2 rounded-xl text-sm font-semibold border-2 border-slate-200 bg-white text-slate-700 hover:border-slate-300 transition-all">
+                        Trening (20)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Przycisk Start -->
+            <button type="button" id="start-game-btn" onclick="startGame()" class="w-full py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-lg shadow-xl shadow-emerald-600/25 transition-all flex items-center justify-center gap-2">
+                <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+                <span id="start-btn-label">Rozpocznij grę</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- EKRAN PODSUMOWANIA KOŃCOWEGO -->
+    <div id="summary-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 sm:p-8 animate-pop border border-slate-200 my-auto">
+            <div class="text-center mb-6">
+                <div id="summary-trophy" class="w-16 h-16 rounded-3xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto mb-3 shadow-inner">
+                    <i data-lucide="trophy" class="w-9 h-9"></i>
+                </div>
+                <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Runda zakończona!</h2>
+                <p id="summary-subtitle" class="text-slate-500 text-sm mt-1">Świetna robota! Oto Twoje statystyki z mapy Azji.</p>
+            </div>
+
+            <!-- Kafelki statystyk -->
+            <div class="grid grid-cols-3 gap-3 mb-6">
+                <div class="bg-slate-50 rounded-2xl p-3.5 text-center border border-slate-100">
+                    <div class="text-xs font-semibold text-slate-500 uppercase">Wynik</div>
+                    <div id="final-score" class="text-xl sm:text-2xl font-extrabold text-emerald-600 font-mono-num mt-0.5">0</div>
+                </div>
+                <div class="bg-slate-50 rounded-2xl p-3.5 text-center border border-slate-100">
+                    <div class="text-xs font-semibold text-slate-500 uppercase">Trafienia</div>
+                    <div id="final-accuracy" class="text-xl sm:text-2xl font-extrabold text-slate-800 font-mono-num mt-0.5">0%</div>
+                </div>
+                <div class="bg-slate-50 rounded-2xl p-3.5 text-center border border-slate-100">
+                    <div class="text-xs font-semibold text-slate-500 uppercase">Najlepsza seria</div>
+                    <div id="final-streak" class="text-xl sm:text-2xl font-extrabold text-amber-500 font-mono-num mt-0.5">0</div>
+                </div>
+            </div>
+
+            <!-- Lista najtrudniejszych miejsc -->
+            <div class="mb-6">
+                <div class="flex items-center justify-between mb-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Obiekty do powtórki (największy błąd)</h3>
+                    <span id="mistakes-count" class="text-xs font-semibold text-rose-600"></span>
+                </div>
+                <div id="mistakes-list" class="max-h-52 overflow-y-auto space-y-2 pr-1">
+                    <!-- Wypełniane dynamicznie -->
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button type="button" id="retry-mistakes-btn" onclick="retryMistakes()" class="hidden flex-1 py-3.5 px-5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm sm:text-base shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center gap-2">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    Powtórz błędne (<span id="retry-count">0</span>)
+                </button>
+                <button type="button" onclick="openMenu()" class="flex-1 py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm sm:text-base transition-all flex items-center justify-center gap-2">
+                    <i data-lucide="sliders" class="w-4 h-4"></i>
+                    Zmień kategorię / Nowa gra
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- GŁÓWNY INTERFEJS GRY (HUD + MAPA) -->
+    <div class="relative flex-1 w-full h-full">
+        <!-- Kontener mapy Leaflet -->
+        <div id="map"></div>
+
+        <!-- GÓRNY PASEK HUD -->
+        <div class="absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 pointer-events-none flex flex-col items-center gap-2.5">
+            <!-- Górna belka statystyk -->
+            <div class="w-full max-w-4xl flex items-center justify-between gap-2 pointer-events-auto">
+                <button type="button" onclick="openMenu()" class="bg-white/95 hover:bg-white backdrop-blur-md text-slate-700 px-3.5 py-2.5 rounded-2xl shadow-lg border border-slate-200/80 font-semibold text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95">
+                    <i data-lucide="layout-grid" class="w-4 h-4 text-emerald-600"></i>
+                    <span>Menu / Tryby</span>
+                </button>
+
+                <!-- Liczniki: Postęp, Punkty, Seria (ukrywane w trybie nauki) -->
+                <div id="quiz-stats-bar" class="flex items-center gap-1.5 sm:gap-3 bg-white/95 backdrop-blur-md px-3.5 sm:px-5 py-2 rounded-2xl shadow-lg border border-slate-200/80">
+                    <div class="flex items-center gap-1.5 pr-2 sm:pr-3 border-r border-slate-200">
+                        <span class="text-[11px] uppercase font-bold text-slate-400 hidden xs:inline">Pytanie</span>
+                        <span id="hud-progress" class="font-mono-num font-bold text-sm sm:text-base text-slate-800">1 / 10</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 pr-2 sm:pr-3 border-r border-slate-200">
+                        <i data-lucide="award" class="w-4 h-4 text-emerald-600"></i>
+                        <span id="hud-score" class="font-mono-num font-bold text-sm sm:text-base text-emerald-600">0</span>
+                    </div>
+                    <div class="flex items-center gap-1" title="Seria bezbłędnych odpowiedzi">
+                        <i data-lucide="flame" class="w-4 h-4 text-amber-500 fill-amber-500"></i>
+                        <span id="hud-streak" class="font-mono-num font-bold text-sm sm:text-base text-amber-600">0</span>
+                    </div>
+                </div>
+
+                <!-- Nagłówek trybu nauki (widoczny tylko w zakładce Wszystkie miejsca) -->
+                <div id="explore-stats-bar" class="hidden items-center gap-2 bg-white/95 backdrop-blur-md px-4 py-2 rounded-2xl shadow-lg border border-slate-200/80">
+                    <i data-lucide="book-open" class="w-4 h-4 text-emerald-600"></i>
+                    <span class="font-bold text-xs sm:text-sm text-slate-800">Atlas nauki (<span id="explore-visible-count">45</span>)</span>
+                </div>
+
+                <!-- Przyciski po prawej: Szybki podgląd mapy lub reset widoku -->
+                <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="openExploreQuick()" title="Pokaż wszystkie miejsca na mapie" class="bg-white/95 hover:bg-white backdrop-blur-md text-slate-700 px-3 py-2.5 rounded-2xl shadow-lg border border-slate-200/80 font-semibold text-xs flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="map" class="w-4 h-4 text-sky-600"></i>
+                        <span class="hidden md:inline">Wszystkie miejsca</span>
+                    </button>
+                    <button type="button" onclick="resetMapView()" title="Wyśrodkuj mapę Azji" class="bg-white/95 hover:bg-white backdrop-blur-md text-slate-700 p-2.5 rounded-2xl shadow-lg border border-slate-200/80 transition-all active:scale-95">
+                        <i data-lucide="maximize-2" class="w-4 h-4 text-slate-600"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- PASEK FILTRÓW KATEGORII W TRYBIE NAUKI (WSZYSTKIE MIEJSCA) -->
+            <div id="explore-toolbar" class="hidden pointer-events-auto w-full max-w-4xl bg-slate-900/95 text-white backdrop-blur-md p-2.5 sm:px-4 sm:py-3 rounded-2xl shadow-2xl border border-slate-700/80 flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div id="explore-filter-pills" class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                        <!-- Pigułki kategorii generowane w JS -->
+                    </div>
+                    <button type="button" id="toggle-labels-btn" onclick="toggleExploreLabels()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300 border border-slate-700 flex items-center gap-1.5 shrink-0 transition-all">
+                        <i data-lucide="eye-off" class="w-3.5 h-3.5"></i>
+                        <span>Ukryj nazwy</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- KARTA AKTUALNEGO PYTANIA (QUIZ) -->
+            <div id="question-card" class="pointer-events-auto bg-slate-900/95 text-white backdrop-blur-md px-5 py-3.5 sm:px-7 sm:py-4 rounded-3xl shadow-2xl border border-slate-700/80 max-w-xl w-full flex items-center justify-between gap-4 transition-all">
+                <div>
+                    <div class="flex items-center gap-2 mb-0.5">
+                        <span id="q-category-badge" class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Góry</span>
+                        <span id="q-instruction" class="text-xs text-slate-400">Zaznacz na mapie:</span>
+                    </div>
+                    <h2 id="q-target-name" class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">Elbrus</h2>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" id="hint-btn" onclick="useHint()" title="Pokaż przybliżony obszar (-50% pkt)" class="p-2.5 sm:px-3.5 sm:py-2.5 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="lightbulb" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Podpowiedź</span>
+                    </button>
+                    <button type="button" onclick="skipQuestion()" title="Pomiń obiekt" class="p-2.5 sm:px-3.5 sm:py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="skip-forward" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Pomiń</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- DOLNY PANEL WYNIKU PO STRZALE (FEEDBACK BANNER) -->
+        <div id="feedback-panel" class="hidden absolute bottom-4 left-3 right-3 sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:max-w-lg sm:w-full z-20 pointer-events-auto">
+            <div class="bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border border-slate-200 p-4 sm:p-5 animate-pop">
+                <div class="flex items-center justify-between gap-3 mb-3">
+                    <div class="flex items-center gap-3">
+                        <div id="feedback-icon-box" class="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <div id="feedback-title" class="font-extrabold text-slate-900 text-base sm:text-lg leading-tight">Doskonale!</div>
+                            <div id="feedback-distance" class="text-xs sm:text-sm text-slate-600 mt-0.5">Odległość od celu: <strong>42 km</strong></div>
+                        </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <div id="feedback-points" class="font-mono-num font-extrabold text-lg sm:text-xl text-emerald-600">+960 pkt</div>
+                        <div class="text-[11px] text-slate-400 font-medium">maks. 1000</div>
+                    </div>
+                </div>
+                <div id="feedback-info" class="text-xs text-slate-500 bg-slate-50 rounded-xl p-2.5 mb-3.5 border border-slate-100">
+                    Najwyższy łańcuch górski na Ziemi, położony w Azji Południowej.
+                </div>
+                <button type="button" id="next-btn" onclick="nextQuestion()" class="w-full py-3 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-sm sm:text-base transition-all flex items-center justify-center gap-2 shadow-lg">
+                    <span>Następny obiekt</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. BAZA DANYCH OBIEKTÓW GEOGRAFICZNYCH AZJI (WIDOCZNE POZYCJE Z NOWEGO ZDJĘCIA)
+        // =========================================================================
+        const CATEGORIES = [
+            { id: 'all', name: 'Wszystkie', icon: 'globe', color: 'emerald' },
+            { id: 'niziny', name: 'Niziny', icon: 'layers', color: 'green' },
+            { id: 'wyzyny', name: 'Wyżyny', icon: 'mountain-snow', color: 'amber' },
+            { id: 'gory', name: 'Góry', icon: 'mountain', color: 'stone' },
+            { id: 'morza', name: 'Morza i zatoki', icon: 'waves', color: 'sky' },
+            { id: 'rzeki', name: 'Rzeki i jeziora', icon: 'git-commit', color: 'blue' },
+            { id: 'polwyspy', name: 'Półwyspy i wyspy', icon: 'map-pin', color: 'teal' },
+            { id: 'pustynie', name: 'Pustynie', icon: 'sun', color: 'orange' }
+        ];
+
+        // Zestawienie wyłącznie widocznych (niezamazanych) pozycji z nowego zdjęcia (45 obiektów):
+        const ASIA_LOCATIONS = [
+            // --- 1. NIZINY (5) ---
+            { name: "Nizina Zachodniosyberyjska", cat: "niziny", lat: 60.5, lng: 75.0, radius: 480, info: "Jedna z największych nizin na świecie, położona w zachodniej części Syberii." },
+            { name: "Nizina Indusu", cat: "niziny", lat: 28.5, lng: 69.5, radius: 280, info: "Rozległa nizina aluwialna w dorzeczu rzeki Indus (głównie w Pakistanie)." },
+            { name: "Nizina Gangesu", cat: "niziny", lat: 26.0, lng: 83.0, radius: 320, info: "Gęsto zaludniona nizina u podnóża Himalajów, w północnych Indiach." },
+            { name: "Nizina Chińska", cat: "niziny", lat: 35.0, lng: 116.5, radius: 320, info: "Rozległa nizina nad Morzem Żółtym, w dolnym biegu rzeki Huang He." },
+            { name: "Nizina Kołymska", cat: "niziny", lat: 68.5, lng: 156.0, radius: 300, info: "Subarktyczna nizina w północno-wschodniej Syberii, w dorzeczu Kołymy." },
+
+            // --- 2. WYŻYNY (4) ---
+            { name: "Wyżyna Tybetańska", cat: "wyzyny", lat: 32.5, lng: 88.0, radius: 520, info: "Najwyższa i największa wyżyna świata („Dach Świata”), otoczona potężnymi pasmami górskimi." },
+            { name: "Wyżyna Środkowosyberyjska", cat: "wyzyny", lat: 63.0, lng: 105.0, radius: 480, info: "Rozległa wyżyna w Syberii między rzekami Jenisej a Lena." },
+            { name: "Wyżyna Irańska", cat: "wyzyny", lat: 32.5, lng: 54.0, radius: 400, info: "Wyżyna śródgórska w Azji Południowo-Zachodniej, obejmująca głównie Iran i Afganistan." },
+            { name: "Wyżyna Mongolska", cat: "wyzyny", lat: 46.5, lng: 105.0, radius: 430, info: "Rozległa wyżyna w Azji Centralnej (Mongolia i północne Chiny)." },
+
+            // --- 3. GÓRY (8) ---
+            { name: "Himalaje", cat: "gory", lat: 28.0, lng: 86.9, radius: 450, info: "Najwyższy łańcuch górski na Ziemi z Mount Everestem (8849 m n.p.m.)." },
+            { name: "Elbrus", cat: "gory", lat: 43.35, lng: 42.44, radius: 180, info: "Najwyższy szczyt Kaukazu (5642 m n.p.m.), wygasły stratowulkan." },
+            { name: "Sajany", cat: "gory", lat: 52.5, lng: 95.0, radius: 260, info: "Łańcuch górski w południowej Syberii, na zachód od jeziora Bajkał." },
+            { name: "Ałtaj", cat: "gory", lat: 49.0, lng: 88.0, radius: 280, info: "System górski na styku Rosji, Kazachstanu, Chin i Mongolii." },
+            { name: "Góry Południowochińskie", cat: "gory", lat: 26.5, lng: 113.0, radius: 340, info: "Rozległy obszar górski w południowo-wschodnich Chinach." },
+            { name: "Góry Czerskiego", cat: "gory", lat: 65.5, lng: 143.0, radius: 280, info: "Pasmo górskie w północno-wschodniej Syberii, na wschód od Gór Wierchojańskich." },
+            { name: "Kaukaz", cat: "gory", lat: 42.5, lng: 44.5, radius: 280, info: "Wysoki łańcuch górski między Morzem Czarnym a Morzem Kaspijskim." },
+            { name: "Taurus", cat: "gory", lat: 37.2, lng: 34.0, radius: 240, info: "Pasmo górskie w południowej Turcji, wzdłuż wybrzeża Morza Śródziemnego." },
+
+            // --- 4. MORZA I ZATOKI (10) ---
+            { name: "Morze Karskie", cat: "morza", lat: 74.5, lng: 68.0, radius: 340, info: "Morze arktyczne u wybrzeży Syberii, między Nową Ziemią a Ziemią Północną." },
+            { name: "Morze Ochockie", cat: "morza", lat: 54.5, lng: 149.0, radius: 360, info: "Morze przybrzeżne Oceanu Spokojnego, oddzielone półwyspem Kamczatka i Kurylami." },
+            { name: "Morze Japońskie", cat: "morza", lat: 40.5, lng: 135.0, radius: 300, info: "Morze między kontynentalną Azją (Rosja, Korea) a Wyspami Japońskimi." },
+            { name: "Morze Żółte", cat: "morza", lat: 36.0, lng: 123.0, radius: 230, info: "Płytkie morze między Chinami a Półwyspem Koreańskim." },
+            { name: "Morze Wschodniochińskie", cat: "morza", lat: 29.0, lng: 125.0, radius: 280, info: "Morze między wschodnimi Chinami, Tajwanem a archipelagiem Riukiu." },
+            { name: "Morze Południowochińskie", cat: "morza", lat: 14.0, lng: 114.0, radius: 420, info: "Wielkie morze między Chinami, Półwyspem Indochińskim, Borneo i Filipinami." },
+            { name: "Morze Filipińskie", cat: "morza", lat: 20.0, lng: 132.0, radius: 450, info: "Rozległe morze na wschód od Filipin i Tajwanu, na południe od Japonii." },
+            { name: "Morze Arabskie", cat: "morza", lat: 16.0, lng: 64.0, radius: 420, info: "Część Oceanu Indyjskiego między Półwyspem Arabskim a Półwyspem Indyjskim." },
+            { name: "Zatoka Bengalska", cat: "morza", lat: 15.0, lng: 88.0, radius: 380, info: "Wielka zatoka Oceanu Indyjskiego na wschód od Półwyspu Indyjskiego." },
+            { name: "Morze Kaspijskie", cat: "morza", lat: 41.8, lng: 50.8, radius: 320, info: "Największe bezodpływowe jezioro (reliktowe morze) świata na pograniczu Europy i Azji." },
+
+            // --- 5. RZEKI I JEZIORA (9) ---
+            { name: "Tygrys", cat: "rzeki", lat: 34.0, lng: 44.2, radius: 260, info: "Rzeka w Azji Południowo-Zachodniej, przepływająca przez Mezopotamię do Zatoki Perskiej." },
+            { name: "Eufrat", cat: "rzeki", lat: 34.5, lng: 41.0, radius: 280, info: "Najdłuższa rzeka Azji Południowo-Zachodniej, łącząca się z Tygrysem w Szatt al-Arab." },
+            { name: "Indus", cat: "rzeki", lat: 29.5, lng: 70.8, radius: 280, info: "Główna rzeka Pakistanu, wypływa z Wyżyny Tybetańskiej i uchodzi do Morza Arabskiego." },
+            { name: "Ob", cat: "rzeki", lat: 61.0, lng: 74.0, radius: 360, info: "Potężna rzeka zachodniej Syberii, uchodząca do Zatoki Obskiej (Morze Karskie)." },
+            { name: "Jenisej", cat: "rzeki", lat: 62.0, lng: 90.0, radius: 360, info: "Wielka rzeka syberyjska oddzielająca Nizinę Zachodniosyberyjską od Wyżyny Środkowosyberyjskiej." },
+            { name: "Lena", cat: "rzeki", lat: 64.0, lng: 126.0, radius: 360, info: "Jedna z najdłuższych rzek Azji, uchodzi rozległą deltą do Morza Łaptiewów." },
+            { name: "Huang He", cat: "rzeki", lat: 36.5, lng: 112.0, radius: 320, info: "Żółta Rzeka – druga pod względem długości rzeka Chin, niosąca lessowy muł do Morza Żółtego." },
+            { name: "Jangcy", cat: "rzeki", lat: 30.8, lng: 113.0, radius: 360, info: "Najdłuższa rzeka Azji (ok. 6300 km), uchodząca do Morza Wschodniochińskiego." },
+            { name: "Ganges", cat: "rzeki", lat: 25.5, lng: 84.5, radius: 280, info: "Święta rzeka hinduizmu w północnych Indiach i Bangladeszu." },
+            { name: "Jezioro Bajkał", cat: "rzeki", lat: 53.5, lng: 108.0, radius: 220, info: "Najgłębsze (1642 m) i najstarsze jezioro na Ziemi, położone w południowej Syberii." },
+
+            // --- 6. PÓŁWYSPY I WYSPY (8) ---
+            { name: "Półwysep Arabski", cat: "polwyspy", lat: 23.5, lng: 45.0, radius: 480, info: "Największy półwysep na świecie, położony w Azji Południowo-Zachodniej." },
+            { name: "Półwysep Indyjski", cat: "polwyspy", lat: 18.0, lng: 78.0, radius: 420, info: "Rozległy półwysep w Azji Południowej, z wyżyną Dekan pośrodku." },
+            { name: "Półwysep Malajski", cat: "polwyspy", lat: 6.5, lng: 101.0, radius: 260, info: "Długi, wąski półwysep w Azji Południowo-Wschodniej (Tajlandia, Malezja)." },
+            { name: "Półwysep Indochiński", cat: "polwyspy", lat: 16.0, lng: 102.5, radius: 360, info: "Wielki półwysep między Zatoką Bengalską a Morzem Południowochińskim." },
+            { name: "Kamczatka", cat: "polwyspy", lat: 56.0, lng: 159.5, radius: 260, info: "Wulkaniczny półwysep na rosyjskim Dalekim Wschodzie, między Morzem Ochockim a Beringa." },
+            { name: "Borneo", cat: "polwyspy", lat: 0.5, lng: 114.0, radius: 320, info: "Trzecia co do wielkości wyspa świata, położona w Archipelagu Malajskim." },
+            { name: "Malediwy", cat: "polwyspy", lat: 3.2, lng: 73.2, radius: 200, info: "Archipelag atoli koralowych na Oceanie Indyjskim, na południowy zachód od Indii." },
+            { name: "Japonia", cat: "polwyspy", lat: 36.5, lng: 138.0, radius: 320, info: "Wyspiarskie państwo u wschodnich wybrzeży Azji (Honsiu, Hokkaido, Kiusiu, Sikoku)." },
+
+            // --- 7. PUSTYNIE (1) ---
+            { name: "Gobi", cat: "pustynie", lat: 43.0, lng: 104.0, radius: 380, info: "Rozległa pustynia i półpustynia w Azji Centralnej, na pograniczu Mongolii i Chin." }
+        ];
+
+        // =========================================================================
+        // 2. STAN GRY I ZMIENNE GLOBALNE
+        // =========================================================================
+        let map;
+        let currentMode = 'precise'; // 'precise' | 'pins' | 'explore'
+        let selectedCategory = 'all';
+        let roundLimit = 'all';
+        let exploreShowLabels = true;
+
+        let questionQueue = [];
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let streak = 0;
+        let bestStreak = 0;
+        let correctHits = 0;
+        let questionAnswered = false;
+        let hintUsed = false;
+        let resultsHistory = [];
+
+        // Warstwy mapy (pinezki, linie, okręgi)
+        let activeLayers = [];
+        let pinMarkersLayer = L.layerGroup();
+
+        // Domyślny widok na całą Azję
+        const ASIA_BOUNDS = [[ -11, 26 ], [ 77, 178 ]];
+        const ASIA_CENTER = [ 36, 98 ];
+        const ASIA_ZOOM = 3;
+
+        // =========================================================================
+        // 3. INICJALIZACJA MAPY (FIZYCZNA MAPA BEZ PODPISÓW)
+        // =========================================================================
+        function initMap() {
+            map = L.map('map', {
+                center: ASIA_CENTER,
+                zoom: ASIA_ZOOM,
+                minZoom: 2,
+                maxZoom: 8,
+                zoomControl: false,
+                worldCopyJump: true
+            });
+
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            // Warstwa 1: Esri World Physical Map (czysta rzeźba terenu bez etykiet tekstowych!)
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri &mdash; Source: US National Park Service',
+                maxZoom: 8
+            }).addTo(map);
+
+            // Warstwa 2: Subtelne granice państw dla lepszej orientacji (CartoDB Positron Only Borders/No Labels)
+            fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
+                .then(res => res.json())
+                .then(data => {
+                    L.geoJSON(data, {
+                        style: {
+                            color: '#334155',
+                            weight: 0.9,
+                            opacity: 0.35,
+                            fillOpacity: 0
+                        },
+                        interactive: false
+                    }).addTo(map);
+                })
+                .catch(() => {
+                    // Ciche pominięcie w przypadku braku dostępu do zewnętrznego GeoJSON
+                });
+
+            pinMarkersLayer.addTo(map);
+
+            // Obsługa kliknięcia na mapę w trybie "Wskaż na mapie"
+            map.on('click', (e) => {
+                if (currentMode !== 'precise' || questionAnswered) return;
+                if (!document.getElementById('start-modal').classList.contains('hidden')) return;
+                if (!document.getElementById('summary-modal').classList.contains('hidden')) return;
+
+                handleUserGuess(e.latlng.lat, e.latlng.lng);
+            });
+        }
+
+        function resetMapView() {
+            map.flyTo(ASIA_CENTER, ASIA_ZOOM, { duration: 0.8 });
+        }
+
+        // =========================================================================
+        // 4. LOGIKA MENU KONFIGURACJI
+        // =========================================================================
+        function renderCategoryButtons() {
+            const grid = document.getElementById('category-grid');
+            grid.innerHTML = '';
+
+            CATEGORIES.forEach(cat => {
+                const count = cat.id === 'all'
+                    ? ASIA_LOCATIONS.length
+                    : ASIA_LOCATIONS.filter(item => item.cat === cat.id).length;
+
+                const isSelected = selectedCategory === cat.id;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.onclick = () => selectCategory(cat.id);
+                btn.className = `p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between ${
+                    isSelected
+                        ? 'border-emerald-600 bg-emerald-50/80 shadow-sm'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`;
+
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between w-full mb-1.5">
+                        <i data-lucide="${cat.icon}" class="w-4 h-4 ${isSelected ? 'text-emerald-600' : 'text-slate-500'}"></i>
+                        <span class="text-xs font-mono-num font-bold ${isSelected ? 'text-emerald-700' : 'text-slate-400'}">${count}</span>
+                    </div>
+                    <div class="text-xs sm:text-sm font-bold text-slate-800 leading-tight">${cat.name}</div>
+                `;
+                grid.appendChild(btn);
+            });
+
+            const activeCount = selectedCategory === 'all'
+                ? ASIA_LOCATIONS.length
+                : ASIA_LOCATIONS.filter(item => item.cat === selectedCategory).length;
+            document.getElementById('selected-count-badge').textContent = `${activeCount} obiektów`;
+            lucide.createIcons();
+        }
+
+        function selectCategory(catId) {
+            selectedCategory = catId;
+            renderCategoryButtons();
+        }
+
+        function selectMode(mode) {
+            currentMode = mode;
+            const modes = ['precise', 'pins', 'explore'];
+
+            modes.forEach(m => {
+                const btn = document.getElementById(`mode-${m}`);
+                const iconBox = btn.querySelector('div');
+                if (m === mode) {
+                    btn.className = 'mode-btn text-left p-3.5 rounded-2xl border-2 border-emerald-600 bg-emerald-50/70 transition-all flex items-start gap-3';
+                    iconBox.className = 'p-2 rounded-xl bg-emerald-600 text-white shrink-0 mt-0.5';
+                } else {
+                    btn.className = 'mode-btn text-left p-3.5 rounded-2xl border-2 border-slate-200 hover:border-slate-300 bg-white transition-all flex items-start gap-3';
+                    iconBox.className = 'p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0 mt-0.5';
+                }
+            });
+
+            const startLabel = document.getElementById('start-btn-label');
+            if (startLabel) {
+                startLabel.textContent = mode === 'explore' ? 'Otwórz mapę ze wszystkimi miejscami' : 'Rozpocznij grę';
+            }
+        }
+
+        function selectLimit(limit) {
+            roundLimit = limit;
+            document.querySelectorAll('.limit-btn').forEach(btn => {
+                const isMatch = String(btn.dataset.limit) === String(limit);
+                btn.className = isMatch
+                    ? 'limit-btn px-4 py-2 rounded-xl text-sm font-semibold border-2 border-emerald-600 bg-emerald-600 text-white transition-all'
+                    : 'limit-btn px-4 py-2 rounded-xl text-sm font-semibold border-2 border-slate-200 bg-white text-slate-700 hover:border-slate-300 transition-all';
+            });
+        }
+
+        function openMenu() {
+            clearActiveLayers();
+            document.getElementById('summary-modal').classList.add('hidden');
+            document.getElementById('feedback-panel').classList.add('hidden');
+            document.getElementById('start-modal').classList.remove('hidden');
+            renderCategoryButtons();
+        }
+
+        // =========================================================================
+        // 5. ROZGRYWKA I OBSŁUGA PYTAŃ
+        // =========================================================================
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function startGame(customList = null) {
+            if (currentMode === 'explore') {
+                startExploreMode();
+                return;
+            }
+
+            // Przywróć widok quizu (gdy wracamy z trybu nauki)
+            document.getElementById('quiz-stats-bar').classList.remove('hidden');
+            document.getElementById('explore-stats-bar').classList.add('hidden');
+            document.getElementById('explore-stats-bar').classList.remove('flex');
+            document.getElementById('explore-toolbar').classList.add('hidden');
+            document.getElementById('question-card').classList.remove('hidden');
+
+            let pool;
+            if (customList) {
+                pool = shuffleArray(customList);
+            } else {
+                const filtered = selectedCategory === 'all'
+                    ? ASIA_LOCATIONS
+                    : ASIA_LOCATIONS.filter(item => item.cat === selectedCategory);
+                const shuffled = shuffleArray(filtered);
+                pool = roundLimit === 'all' ? shuffled : shuffled.slice(0, Number(roundLimit));
+            }
+
+            questionQueue = pool;
+            currentQuestionIndex = 0;
+            score = 0;
+            streak = 0;
+            bestStreak = 0;
+            correctHits = 0;
+            resultsHistory = [];
+
+            document.getElementById('start-modal').classList.add('hidden');
+            document.getElementById('summary-modal').classList.add('hidden');
+            document.getElementById('feedback-panel').classList.add('hidden');
+
+            if (currentMode === 'pins') {
+                document.body.classList.add('pin-mode');
+            } else {
+                document.body.classList.remove('pin-mode');
+            }
+
+            loadQuestion();
+        }
+
+        function clearActiveLayers() {
+            activeLayers.forEach(layer => map.removeLayer(layer));
+            activeLayers = [];
+            pinMarkersLayer.clearLayers();
+        }
+
+        function loadQuestion() {
+            clearActiveLayers();
+            questionAnswered = false;
+            hintUsed = false;
+
+            const current = questionQueue[currentQuestionIndex];
+            const catObj = CATEGORIES.find(c => c.id === current.cat);
+
+            // Aktualizacja HUD
+            document.getElementById('hud-progress').textContent = `${currentQuestionIndex + 1} / ${questionQueue.length}`;
+            document.getElementById('hud-score').textContent = score;
+            document.getElementById('hud-streak').textContent = streak;
+
+            document.getElementById('q-category-badge').textContent = catObj ? catObj.name : current.cat;
+            document.getElementById('q-target-name').textContent = current.name;
+            document.getElementById('q-instruction').textContent = currentMode === 'pins'
+                ? 'Kliknij właściwą pinezkę:'
+                : 'Zaznacz na mapie:';
+
+            const hintBtn = document.getElementById('hint-btn');
+            hintBtn.disabled = false;
+            hintBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+
+            document.getElementById('feedback-panel').classList.add('hidden');
+
+            // W trybie pinezek wyświetl wszystkie punkty z aktualnej puli jako klikalne pinezki
+            if (currentMode === 'pins') {
+                const pinPool = selectedCategory === 'all'
+                    ? ASIA_LOCATIONS
+                    : ASIA_LOCATIONS.filter(item => item.cat === selectedCategory);
+
+                pinPool.forEach(loc => {
+                    const pinIcon = L.divIcon({
+                        className: 'custom-pin-icon',
+                        html: `<div class="w-4 h-4 rounded-full bg-amber-400 border-2 border-slate-900 shadow-md hover:scale-150 hover:bg-emerald-400 transition-transform cursor-pointer"></div>`,
+                        iconSize: [16, 16],
+                        iconAnchor: [8, 8]
+                    });
+
+                    const marker = L.marker([loc.lat, loc.lng], { icon: pinIcon });
+                    marker.on('click', () => {
+                        if (questionAnswered) return;
+                        handlePinGuess(loc);
+                    });
+                    pinMarkersLayer.addLayer(marker);
+                });
+            }
+
+            resetMapView();
+        }
+
+        // =========================================================================
+        // 5B. TRYB NAUKI (WSZYSTKIE MIEJSCA NA MAPIE)
+        // =========================================================================
+        const CATEGORY_COLORS = {
+            niziny: '#16a34a',
+            wyzyny: '#d97706',
+            gory: '#78716c',
+            morza: '#0284c7',
+            rzeki: '#2563eb',
+            polwyspy: '#0d9488',
+            pustynie: '#ea580c'
+        };
+
+        function openExploreQuick() {
+            selectMode('explore');
+            startExploreMode();
+        }
+
+        function startExploreMode() {
+            clearActiveLayers();
+            questionAnswered = true;
+            exploreShowLabels = true;
+
+            document.getElementById('start-modal').classList.add('hidden');
+            document.getElementById('summary-modal').classList.add('hidden');
+            document.getElementById('feedback-panel').classList.add('hidden');
+            document.getElementById('question-card').classList.add('hidden');
+
+            document.getElementById('quiz-stats-bar').classList.add('hidden');
+            document.getElementById('explore-stats-bar').classList.remove('hidden');
+            document.getElementById('explore-stats-bar').classList.add('flex');
+            document.getElementById('explore-toolbar').classList.remove('hidden');
+
+            document.body.classList.add('pin-mode');
+            renderExploreFilterPills();
+            renderExploreMap();
+            resetMapView();
+        }
+
+        function renderExploreFilterPills() {
+            const container = document.getElementById('explore-filter-pills');
+            container.innerHTML = '';
+
+            CATEGORIES.forEach(cat => {
+                const isActive = selectedCategory === cat.id;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.onclick = () => {
+                    selectedCategory = cat.id;
+                    renderExploreFilterPills();
+                    renderExploreMap();
+                };
+                btn.className = `px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                    isActive
+                        ? 'bg-emerald-500 text-white shadow-sm'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`;
+                btn.textContent = cat.name;
+                container.appendChild(btn);
+            });
+        }
+
+        function toggleExploreLabels() {
+            exploreShowLabels = !exploreShowLabels;
+            const btn = document.getElementById('toggle-labels-btn');
+            btn.innerHTML = exploreShowLabels
+                ? '<i data-lucide="eye-off" class="w-3.5 h-3.5"></i><span>Ukryj nazwy</span>'
+                : '<i data-lucide="eye" class="w-3.5 h-3.5"></i><span>Pokaż nazwy</span>';
+            lucide.createIcons();
+            renderExploreMap();
+        }
+
+        function renderExploreMap() {
+            clearActiveLayers();
+            const items = selectedCategory === 'all'
+                ? ASIA_LOCATIONS
+                : ASIA_LOCATIONS.filter(item => item.cat === selectedCategory);
+
+            document.getElementById('explore-visible-count').textContent = items.length;
+
+            items.forEach(loc => {
+                const color = CATEGORY_COLORS[loc.cat] || '#10b981';
+                const catObj = CATEGORIES.find(c => c.id === loc.cat);
+
+                // Subtelny okrąg obszaru
+                const circle = L.circle([loc.lat, loc.lng], {
+                    radius: loc.radius * 850,
+                    color: color,
+                    weight: 1.5,
+                    fillColor: color,
+                    fillOpacity: 0.12
+                });
+                pinMarkersLayer.addLayer(circle);
+
+                // Kolorowy punkt z etykietą
+                const markerIcon = L.divIcon({
+                    className: 'explore-pin',
+                    html: `<div style="background-color: ${color};" class="w-3.5 h-3.5 rounded-full border-2 border-white shadow-md hover:scale-150 transition-transform cursor-pointer"></div>`,
+                    iconSize: [14, 14],
+                    iconAnchor: [7, 7]
+                });
+
+                const marker = L.marker([loc.lat, loc.lng], { icon: markerIcon });
+
+                if (exploreShowLabels) {
+                    marker.bindTooltip(
+                        `<span style="color:${color}; font-weight:800;">●</span> ${loc.name}`,
+                        {
+                            permanent: true,
+                            direction: 'top',
+                            offset: [0, -6],
+                            className: 'font-sans text-[11px] font-bold px-2 py-0.5 rounded-md shadow-sm bg-white/95 border border-slate-200 text-slate-800'
+                        }
+                    );
+                }
+
+                marker.bindPopup(`
+                    <div class="font-sans p-1 max-w-[220px]">
+                        <div class="text-[10px] font-bold uppercase tracking-wider mb-0.5" style="color:${color}">${catObj ? catObj.name : loc.cat}</div>
+                        <div class="font-extrabold text-sm text-slate-900 mb-1">${loc.name}</div>
+                        <div class="text-xs text-slate-600 leading-snug">${loc.info}</div>
+                    </div>
+                `);
+
+                pinMarkersLayer.addLayer(marker);
+            });
+        }
+
+        // Wzór Haversine do obliczenia odległości w kilometrach
+        function getDistanceKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return Math.round(R * c);
+        }
+
+        function handlePinGuess(clickedLoc) {
+            const target = questionQueue[currentQuestionIndex];
+            const isExact = clickedLoc.name === target.name;
+            const dist = isExact ? 0 : getDistanceKm(clickedLoc.lat, clickedLoc.lng, target.lat, target.lng);
+            handleUserGuess(clickedLoc.lat, clickedLoc.lng, isExact, dist);
+        }
+
+        function handleUserGuess(guessLat, guessLng, forcedExact = false, forcedDist = null) {
+            questionAnswered = true;
+            const target = questionQueue[currentQuestionIndex];
+            const distKm = forcedDist !== null ? forcedDist : getDistanceKm(guessLat, guessLng, target.lat, target.lng);
+
+            // Punktacja uwzględniająca rozmiar obiektu (target.radius)
+            const effectiveDist = Math.max(0, distKm - (target.radius * 0.45));
+            let earnedPoints = 0;
+
+            if (forcedExact || effectiveDist === 0) {
+                earnedPoints = 1000;
+            } else if (effectiveDist < 1800) {
+                earnedPoints = Math.round(1000 * Math.exp(-effectiveDist / 550));
+            }
+
+            if (hintUsed) {
+                earnedPoints = Math.round(earnedPoints * 0.5);
+            }
+
+            const isSuccess = earnedPoints >= 500;
+            if (isSuccess) {
+                streak++;
+                correctHits++;
+                if (streak > bestStreak) bestStreak = streak;
+            } else {
+                streak = 0;
+            }
+
+            score += earnedPoints;
+
+            // Zapisz do historii
+            resultsHistory.push({
+                location: target,
+                distance: distKm,
+                points: earnedPoints,
+                success: isSuccess
+            });
+
+            // Aktualizuj liczniki HUD
+            document.getElementById('hud-score').textContent = score;
+            document.getElementById('hud-streak').textContent = streak;
+
+            // Rysowanie na mapie: punkt gracza, punkt docelowy i linia
+            drawResultOnMap(guessLat, guessLng, target, distKm, isSuccess);
+            showFeedbackBanner(distKm, earnedPoints, isSuccess, target);
+        }
+
+        function drawResultOnMap(guessLat, guessLng, target, distKm, isSuccess) {
+            pinMarkersLayer.clearLayers();
+
+            // Obszar tolerancji właściwego obiektu
+            const targetCircle = L.circle([target.lat, target.lng], {
+                radius: target.radius * 1000,
+                color: '#10b981',
+                weight: 2,
+                fillColor: '#10b981',
+                fillOpacity: 0.16
+            }).addTo(map);
+            activeLayers.push(targetCircle);
+
+            // Pinezka celu
+            const targetIcon = L.divIcon({
+                className: 'target-pin',
+                html: `<div class="pulse-marker w-5 h-5 rounded-full bg-emerald-500 border-2 border-white shadow-xl"></div>`,
+                iconSize: [20, 20],
+                iconAnchor: [10, 10]
+            });
+            const targetMarker = L.marker([target.lat, target.lng], { icon: targetIcon })
+                .bindTooltip(`<strong>${target.name}</strong>`, { permanent: true, direction: 'top', offset: [0, -10], className: 'font-sans text-xs font-bold px-2 py-1 rounded-lg shadow-md' })
+                .addTo(map);
+            activeLayers.push(targetMarker);
+
+            // Jeśli gracz kliknął w innym miejscu niż dokładny środek
+            if (distKm > 5) {
+                const guessIcon = L.divIcon({
+                    className: 'guess-pin',
+                    html: `<div class="w-4 h-4 rounded-full ${isSuccess ? 'bg-amber-400' : 'bg-rose-500'} border-2 border-white shadow-lg"></div>`,
+                    iconSize: [16, 16],
+                    iconAnchor: [8, 8]
+                });
+                const guessMarker = L.marker([guessLat, guessLng], { icon: guessIcon }).addTo(map);
+                activeLayers.push(guessMarker);
+
+                const line = L.polyline([[guessLat, guessLng], [target.lat, target.lng]], {
+                    color: isSuccess ? '#f59e0b' : '#f43f5e',
+                    weight: 3,
+                    dashArray: '6, 8'
+                }).addTo(map);
+                activeLayers.push(line);
+
+                // Dopasuj widok do obu punktów
+                const bounds = L.latLngBounds([[guessLat, guessLng], [target.lat, target.lng]]);
+                map.flyToBounds(bounds, { padding: [90, 90], maxZoom: 5, duration: 0.7 });
+            } else {
+                map.flyTo([target.lat, target.lng], 4, { duration: 0.7 });
+            }
+        }
+
+        function showFeedbackBanner(distKm, points, isSuccess, target) {
+            const panel = document.getElementById('feedback-panel');
+            const iconBox = document.getElementById('feedback-icon-box');
+            const title = document.getElementById('feedback-title');
+            const distEl = document.getElementById('feedback-distance');
+            const pointsEl = document.getElementById('feedback-points');
+            const infoEl = document.getElementById('feedback-info');
+            const nextBtn = document.getElementById('next-btn');
+
+            if (points >= 850) {
+                iconBox.className = 'w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0';
+                iconBox.innerHTML = '<i data-lucide="check-circle-2" class="w-6 h-6"></i>';
+                title.textContent = distKm === 0 ? 'Idealnie w punkt!' : 'Znakomicie!';
+                pointsEl.className = 'font-mono-num font-extrabold text-lg sm:text-xl text-emerald-600';
+            } else if (isSuccess) {
+                iconBox.className = 'w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0';
+                iconBox.innerHTML = '<i data-lucide="thumbs-up" class="w-6 h-6"></i>';
+                title.textContent = 'Dobrze, blisko celu!';
+                pointsEl.className = 'font-mono-num font-extrabold text-lg sm:text-xl text-amber-600';
+            } else {
+                iconBox.className = 'w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0';
+                iconBox.innerHTML = '<i data-lucide="x-circle" class="w-6 h-6"></i>';
+                title.textContent = 'Tym razem za daleko';
+                pointsEl.className = 'font-mono-num font-extrabold text-lg sm:text-xl text-rose-600';
+            }
+
+            distEl.innerHTML = distKm === 0
+                ? 'Wskazano właściwą pinezkę!'
+                : `Odległość od środka obiektu: <strong>${distKm} km</strong>`;
+            pointsEl.textContent = `+${points} pkt`;
+            infoEl.textContent = target.info;
+
+            const isLast = currentQuestionIndex >= questionQueue.length - 1;
+            nextBtn.querySelector('span').textContent = isLast ? 'Zobacz podsumowanie' : 'Następny obiekt';
+
+            panel.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function useHint() {
+            if (questionAnswered || hintUsed) return;
+            hintUsed = true;
+            const target = questionQueue[currentQuestionIndex];
+
+            // Lekko przesunięty okrąg podpowiedzi (promień ~750 km)
+            const offsetLat = target.lat + (Math.random() - 0.5) * 4;
+            const offsetLng = target.lng + (Math.random() - 0.5) * 5;
+
+            const hintCircle = L.circle([offsetLat, offsetLng], {
+                radius: 750000,
+                color: '#f59e0b',
+                weight: 2,
+                dashArray: '5, 5',
+                fillColor: '#f59e0b',
+                fillOpacity: 0.14
+            }).addTo(map);
+            activeLayers.push(hintCircle);
+
+            map.flyTo([offsetLat, offsetLng], 4, { duration: 0.7 });
+
+            const btn = document.getElementById('hint-btn');
+            btn.disabled = true;
+            btn.classList.add('opacity-40', 'cursor-not-allowed');
+        }
+
+        function skipQuestion() {
+            if (questionAnswered) return;
+            questionAnswered = true;
+            streak = 0;
+            const target = questionQueue[currentQuestionIndex];
+
+            resultsHistory.push({
+                location: target,
+                distance: 9999,
+                points: 0,
+                success: false
+            });
+
+            document.getElementById('hud-streak').textContent = 0;
+            drawResultOnMap(target.lat, target.lng, target, 0, false);
+
+            const panel = document.getElementById('feedback-panel');
+            document.getElementById('feedback-icon-box').className = 'w-11 h-11 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0';
+            document.getElementById('feedback-icon-box').innerHTML = '<i data-lucide="eye" class="w-6 h-6"></i>';
+            document.getElementById('feedback-title').textContent = `Pominięto: ${target.name}`;
+            document.getElementById('feedback-distance').textContent = 'Sprawdź zaznaczoną lokalizację na mapie';
+            document.getElementById('feedback-points').textContent = '+0 pkt';
+            document.getElementById('feedback-points').className = 'font-mono-num font-extrabold text-lg sm:text-xl text-slate-400';
+            document.getElementById('feedback-info').textContent = target.info;
+
+            const isLast = currentQuestionIndex >= questionQueue.length - 1;
+            document.getElementById('next-btn').querySelector('span').textContent = isLast ? 'Zobacz podsumowanie' : 'Następny obiekt';
+
+            panel.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function nextQuestion() {
+            if (currentQuestionIndex < questionQueue.length - 1) {
+                currentQuestionIndex++;
+                loadQuestion();
+            } else {
+                showSummary();
+            }
+        }
+
+        // Obsługa klawisza Spacja / Enter do przechodzenia dalej
+        document.addEventListener('keydown', (e) => {
+            if ((e.key === 'Enter' || e.key === ' ') && questionAnswered && !document.getElementById('feedback-panel').classList.contains('hidden')) {
+                e.preventDefault();
+                nextQuestion();
+            }
+        });
+
+        // =========================================================================
+        // 6. PODSUMOWANIE KOŃCOWE I POWTÓRKA BŁĘDÓW
+        // =========================================================================
+        function showSummary() {
+            clearActiveLayers();
+            document.getElementById('feedback-panel').classList.add('hidden');
+            document.getElementById('summary-modal').classList.remove('hidden');
+
+            const total = questionQueue.length;
+            const accuracy = total > 0 ? Math.round((correctHits / total) * 100) : 0;
+
+            document.getElementById('final-score').textContent = `${score} / ${total * 1000}`;
+            document.getElementById('final-accuracy').textContent = `${accuracy}%`;
+            document.getElementById('final-streak').textContent = bestStreak;
+
+            // Sortuj wyniki od najgorszych
+            const mistakes = resultsHistory.filter(r => !r.success).sort((a, b) => b.distance - a.distance);
+            const listEl = document.getElementById('mistakes-list');
+            listEl.innerHTML = '';
+
+            const retryBtn = document.getElementById('retry-mistakes-btn');
+            if (mistakes.length > 0) {
+                document.getElementById('mistakes-count').textContent = `${mistakes.length} do poprawy`;
+                retryBtn.classList.remove('hidden');
+                document.getElementById('retry-count').textContent = mistakes.length;
+
+                mistakes.forEach(item => {
+                    const catObj = CATEGORIES.find(c => c.id === item.location.cat);
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between p-3 rounded-2xl bg-rose-50/70 border border-rose-100 text-sm';
+                    row.innerHTML = `
+                        <div>
+                            <div class="font-bold text-slate-900">${item.location.name}</div>
+                            <div class="text-xs text-slate-500">${catObj ? catObj.name : ''}</div>
+                        </div>
+                        <span class="text-xs font-mono-num font-bold text-rose-600 bg-white px-2.5 py-1 rounded-lg border border-rose-100">
+                            ${item.distance === 9999 ? 'Pominięto' : `błąd: ${item.distance} km`}
+                        </span>
+                    `;
+                    listEl.appendChild(row);
+                });
+            } else {
+                document.getElementById('mistakes-count').textContent = '0 błędów!';
+                retryBtn.classList.add('hidden');
+                listEl.innerHTML = `
+                    <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-800 text-sm text-center font-medium">
+                        Bezbłędny przejazd! Znasz wszystkie obiekty z tej puli.
+                    </div>
+                `;
+            }
+
+            lucide.createIcons();
+        }
+
+        function retryMistakes() {
+            const mistakesLocations = resultsHistory.filter(r => !r.success).map(r => r.location);
+            if (mistakesLocations.length > 0) {
+                startGame(mistakesLocations);
+            }
+        }
+
+        // Start aplikacji po załadowaniu strony
+        window.onload = function() {
+            initMap();
+            renderCategoryButtons();
+            lucide.createIcons();
+        };
+    </script>
+</body>
+</html>
